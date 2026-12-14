@@ -66,7 +66,7 @@ jobs:
             libva-dev libxcb-randr0-dev libxcb-shape0-dev \
             libxcb-xfixes0-dev libxdo-dev libxfixes-dev llvm-dev \
             nasm ninja-build openjdk-17-jdk-headless pkg-config \
-            python3-pil wget
+            python3-pil librsvg2-bin wget
 
       - name: Checkout source code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -77,11 +77,18 @@ jobs:
       - name: Apply Shahid Creatives Branding (Android)
         run: |
           test -n "$RENDEZVOUS_SERVER" && test -n "$RS_PUB_KEY"
-          curl -A "Mozilla/5.0" -fL "https://shahidcreatives.com/api/brand-logo" -o raw-logo.png
+          LOGO_FILE=$(ls *.png *.jpg *.jpeg 2>/dev/null | head -n 1 || true)
+          if [ -n "$LOGO_FILE" ]; then
+            cp "$LOGO_FILE" raw-logo.img
+          else
+            curl -A "Mozilla/5.0" -fL "https://shahidcreatives.com/assets/shahid_creatives_logo.svg" -o raw-logo.svg
+            rsvg-convert -w 512 -h 512 raw-logo.svg -o raw-logo.img
+          fi
+
           python3 -c '
           import os, glob
           from PIL import Image
-          raw = Image.open("raw-logo.png").convert("RGBA")
+          raw = Image.open("raw-logo.img").convert("RGBA")
           side = max(raw.size)
           square = Image.new("RGBA", (side, side), (255, 255, 255, 255))
           square.paste(raw, ((side - raw.width) // 2, (side - raw.height) // 2), raw)
@@ -93,7 +100,7 @@ jobs:
                   sz = im.size
               square.resize(sz, Image.LANCZOS).save(p)
           '
-          rm -f raw-logo.png
+          rm -f raw-logo.img raw-logo.svg
 
           sed -i 's/android:label="RustDesk"/android:label="Shahid Creatives Support"/g' flutter/android/app/src/main/AndroidManifest.xml
           find flutter/android/app/src/main/res -name "strings.xml" -exec sed -i 's/>RustDesk</>Shahid Creatives Support</g' {} +
@@ -210,11 +217,17 @@ jobs:
         shell: bash
         run: |
           python -m pip install pillow
-          curl -A "Mozilla/5.0" -fL "https://shahidcreatives.com/api/brand-logo" -o raw-logo.png
+          LOGO_FILE=$(ls *.png *.jpg *.jpeg 2>/dev/null | head -n 1 || true)
+          if [ -n "$LOGO_FILE" ]; then
+            cp "$LOGO_FILE" raw-logo.img
+          else
+            cp res/icon.png raw-logo.img
+          fi
+
           python -c '
           import os
           from PIL import Image
-          raw = Image.open("raw-logo.png").convert("RGBA")
+          raw = Image.open("raw-logo.img").convert("RGBA")
           side = max(raw.size)
           square = Image.new("RGBA", (side, side), (255, 255, 255, 255))
           square.paste(raw, ((side - raw.width) // 2, (side - raw.height) // 2), raw)
@@ -225,7 +238,7 @@ jobs:
               if os.path.exists(ico):
                   square.save(ico, format="ICO", sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
           '
-          rm -f raw-logo.png
+          rm -f raw-logo.img
 
           sed -i 's/"RustDesk"/"Shahid Creatives Support"/g' flutter/windows/runner/Runner.rc || true
           sed -i 's/L"RustDesk"/L"Shahid Creatives Support"/g' flutter/windows/runner/main.cpp || true
