@@ -77,32 +77,23 @@ jobs:
       - name: Apply Shahid Creatives Branding (Android)
         run: |
           test -n "$RENDEZVOUS_SERVER" && test -n "$RS_PUB_KEY"
-          curl -fL "https://shahidcreatives.com/api/brand-logo" -o /tmp/raw-logo.png
-          python3 - <<'PY'
+          curl -A "Mozilla/5.0" -fL "https://shahidcreatives.com/api/brand-logo" -o raw-logo.png
+          python3 -c '
           import os, glob
           from PIL import Image
-
-          raw = Image.open("/tmp/raw-logo.png").convert("RGBA")
+          raw = Image.open("raw-logo.png").convert("RGBA")
           side = max(raw.size)
           square = Image.new("RGBA", (side, side), (255, 255, 255, 255))
           square.paste(raw, ((side - raw.width) // 2, (side - raw.height) // 2), raw)
-
-          fixed_targets = [
-              "res/icon.png",
-              "flutter/assets/icon.png",
-              "flutter/assets/logo.png",
-              "flutter/assets/logo_light.png",
-              "flutter/assets/logo_dark.png",
-          ]
-          for path in fixed_targets:
-              if os.path.exists(path):
-                  square.resize((512, 512), Image.LANCZOS).save(path)
-
-          for path in glob.glob("flutter/android/app/src/main/res/**/ic_launcher*.png", recursive=True):
-              with Image.open(path) as im:
-                  size = im.size
-              square.resize(size, Image.LANCZOS).save(path)
-          PY
+          for p in ["res/icon.png", "flutter/assets/icon.png", "flutter/assets/logo.png", "flutter/assets/logo_light.png", "flutter/assets/logo_dark.png"]:
+              if os.path.exists(p):
+                  square.resize((512, 512), Image.LANCZOS).save(p)
+          for p in glob.glob("flutter/android/app/src/main/res/**/ic_launcher*.png", recursive=True):
+              with Image.open(p) as im:
+                  sz = im.size
+              square.resize(sz, Image.LANCZOS).save(p)
+          '
+          rm -f raw-logo.png
 
           sed -i 's/android:label="RustDesk"/android:label="Shahid Creatives Support"/g' flutter/android/app/src/main/AndroidManifest.xml
           find flutter/android/app/src/main/res -name "strings.xml" -exec sed -i 's/>RustDesk</>Shahid Creatives Support</g' {} +
@@ -218,25 +209,23 @@ jobs:
       - name: Apply Shahid Creatives Branding (Windows)
         shell: bash
         run: |
-          pip install pillow
-          curl -fL "https://shahidcreatives.com/api/brand-logo" -o /tmp/raw-logo.png
-          python - <<'PY'
+          python -m pip install pillow
+          curl -A "Mozilla/5.0" -fL "https://shahidcreatives.com/api/brand-logo" -o raw-logo.png
+          python -c '
           import os
           from PIL import Image
-
-          raw = Image.open("/tmp/raw-logo.png").convert("RGBA")
+          raw = Image.open("raw-logo.png").convert("RGBA")
           side = max(raw.size)
           square = Image.new("RGBA", (side, side), (255, 255, 255, 255))
           square.paste(raw, ((side - raw.width) // 2, (side - raw.height) // 2), raw)
-
-          for path in ["res/icon.png", "flutter/assets/icon.png", "flutter/assets/logo.png", "flutter/assets/logo_light.png", "flutter/assets/logo_dark.png"]:
-              if os.path.exists(path):
-                  square.resize((512, 512), Image.LANCZOS).save(path)
-
-          for ico_path in ["res/icon.ico", "flutter/windows/runner/resources/app_icon.ico", "flutter/assets/icon.ico"]:
-              if os.path.exists(ico_path):
-                  square.save(ico_path, format="ICO", sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
-          PY
+          for p in ["res/icon.png", "flutter/assets/icon.png", "flutter/assets/logo.png", "flutter/assets/logo_light.png", "flutter/assets/logo_dark.png"]:
+              if os.path.exists(p):
+                  square.resize((512, 512), Image.LANCZOS).save(p)
+          for ico in ["res/icon.ico", "flutter/windows/runner/resources/app_icon.ico", "flutter/assets/icon.ico"]:
+              if os.path.exists(ico):
+                  square.save(ico, format="ICO", sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+          '
+          rm -f raw-logo.png
 
           sed -i 's/"RustDesk"/"Shahid Creatives Support"/g' flutter/windows/runner/Runner.rc || true
           sed -i 's/L"RustDesk"/L"Shahid Creatives Support"/g' flutter/windows/runner/main.cpp || true
@@ -246,6 +235,14 @@ jobs:
         uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0
         with:
           version: ${{ env.LLVM_VERSION }}
+
+      - name: Ensure unzip is available for Flutter
+        shell: bash
+        run: |
+          if ! command -v unzip >/dev/null; then
+            choco install unzip --yes --no-progress
+            echo "C:/ProgramData/chocolatey/bin" >> "$GITHUB_PATH"
+          fi
 
       - name: Install flutter
         uses: subosito/flutter-action@2783a3f08e1baf891508463f8c6653c258246225
@@ -305,6 +302,15 @@ jobs:
           Remove-Item -Path usbmmidd_v2\Win32 -Recurse
           Remove-Item -Path "usbmmidd_v2\deviceinstaller64.exe", "usbmmidd_v2\deviceinstaller.exe", "usbmmidd_v2\usbmmidd.bat"
           mv -Force .\usbmmidd_v2 ./rustdesk
+
+      - name: Find Runner.res for custom icon
+        continue-on-error: true
+        shell: bash
+        run: |
+          runner_res=$(find . -name "Runner.res")
+          if [ "$runner_res" != "" ]; then
+            cp "$runner_res" ./libs/portable/Runner.res
+          fi
 
       - name: Download TopMostWindow artifacts
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
