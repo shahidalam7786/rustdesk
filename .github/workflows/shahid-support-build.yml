@@ -134,12 +134,21 @@ jobs:
           vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
           doNotCache: true
 
-      - name: Install vcpkg dependencies (arm64 + armv7)
+      - name: Install vcpkg dependencies (arm64)
         env:
           VCPKG_BINARY_SOURCES: clear
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
         run: |
-          ./flutter/build_android_deps.sh arm64-v8a
-          ./flutter/build_android_deps.sh armeabi-v7a
+          set -e
+          if ! ./flutter/build_android_deps.sh arm64-v8a; then
+            find "${VCPKG_ROOT}/" -name "*.log" | while read -r f; do
+              echo "=== $f ==="
+              cat "$f"
+            done
+            exit 1
+          fi
+          test -f /opt/artifacts/vcpkg/installed/arm64-android/include/libavutil/attributes.h
 
       - name: Restore bridge files
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
@@ -153,15 +162,17 @@ jobs:
           toolchain: ${{ env.RUST_VERSION }}
           components: "rustfmt"
 
-      - name: Build Android native libraries and APK
+      - name: Build Android native library and APK
         shell: bash
         env:
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
           ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
           JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
         run: |
+          set -e
+          test -n "$RENDEZVOUS_SERVER" && test -n "$RS_PUB_KEY"
           export PATH=/usr/lib/jvm/java-17-openjdk-amd64/bin:$PATH
-          rustup target add aarch64-linux-android armv7-linux-androideabi
+          rustup target add aarch64-linux-android
           cargo install cargo-ndk --version ${{ env.CARGO_NDK_VERSION }} --locked
 
           ./flutter/ndk_arm64.sh
@@ -169,18 +180,13 @@ jobs:
           cp ./target/aarch64-linux-android/release/liblibrustdesk.so ./flutter/android/app/src/main/jniLibs/arm64-v8a/librustdesk.so
           cp ${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so ./flutter/android/app/src/main/jniLibs/arm64-v8a/
 
-          ./flutter/ndk_arm.sh
-          mkdir -p ./flutter/android/app/src/main/jniLibs/armeabi-v7a
-          cp ./target/armv7-linux-androideabi/release/liblibrustdesk.so ./flutter/android/app/src/main/jniLibs/armeabi-v7a/librustdesk.so
-          cp ${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/arm-linux-androideabi/libc++_shared.so ./flutter/android/app/src/main/jniLibs/armeabi-v7a/
-
           sed -i "s/org.gradle.jvmargs=-Xmx1024M/org.gradle.jvmargs=-Xmx2g/g" ./flutter/android/gradle.properties
           sed -i "s/signingConfigs.release/signingConfigs.debug/g" ./flutter/android/app/build.gradle
 
           pushd flutter
-          flutter build apk --release --target-platform android-arm64,android-arm
+          flutter build apk --release --target-platform android-arm64 --split-per-abi
           popd
-          cp ./flutter/build/app/outputs/flutter-apk/app-release.apk ./Shahid-Creatives-Support-Android.apk
+          cp ./flutter/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk ./Shahid-Creatives-Support-Android.apk
 
       - name: Upload Android APK Artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -189,6 +195,7 @@ jobs:
           path: ./Shahid-Creatives-Support-Android.apk
 
       - name: Publish Android APK to Release
+        continue-on-error: true
         uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844
         with:
           prerelease: true
@@ -334,12 +341,15 @@ jobs:
       - name: Pack standalone Windows EXE
         shell: bash
         run: |
+          set -e
           sed -i '/dpiAware/d' res/manifest.xml
           pushd ./libs/portable
           pip3 install -r requirements.txt
           python3 ./generate.py -f ../../rustdesk/ -o . -e ../../rustdesk/rustdesk.exe
           popd
-          mv ./target/release/rustdesk-portable-packer.exe ./Shahid-Creatives-Support-Windows-x64.exe
+          PACKED_EXE=$(find . -name "rustdesk-portable-packer.exe" | head -n 1)
+          echo "Found packed exe: $PACKED_EXE"
+          cp "$PACKED_EXE" ./Shahid-Creatives-Support-Windows-x64.exe
 
       - name: Upload Windows EXE Artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -348,6 +358,7 @@ jobs:
           path: ./Shahid-Creatives-Support-Windows-x64.exe
 
       - name: Publish Windows EXE to Release
+        continue-on-error: true
         uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844
         with:
           prerelease: true
